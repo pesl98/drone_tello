@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tello control</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 0; background: #111; color: #ddd; }
+  header { padding: 10px 16px; background: #1c1c1c; display: flex; gap: 12px; align-items: center; }
+  header h1 { font-size: 18px; margin: 0 12px 0 0; }
+  main { display: grid; grid-template-columns: 1fr 380px; gap: 16px; padding: 16px; }
+  section { background: #1c1c1c; border-radius: 8px; padding: 12px; margin-bottom: 16px; }
+  h2 { font-size: 14px; margin: 0 0 8px; color: #aaa; text-transform: uppercase; letter-spacing: .05em; }
+  img.video { width: 100%; border-radius: 6px; background: #000; }
+  button { background: #2d2d2d; color: #eee; border: 1px solid #444; border-radius: 6px; padding: 8px 12px; cursor: pointer; }
+  button:hover { background: #3a3a3a; }
+  button.danger { background: #8b1d1d; border-color: #b33; font-weight: 600; }
+  button.go { background: #1d5e2e; border-color: #2c8a45; }
+  .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  label { display: block; font-size: 13px; margin: 8px 0 3px; color: #aaa; }
+  input, select, textarea { width: 100%; box-sizing: border-box; background: #111; color: #eee; border: 1px solid #444; border-radius: 6px; padding: 6px; }
+  input[type=checkbox] { width: auto; }
+  .row { display: flex; gap: 8px; }
+  .row > * { flex: 1; }
+  .telem { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; font-size: 14px; }
+  .telem b { color: #fff; }
+  #msg { font-size: 14px; }
+  .log { max-height: 420px; overflow-y: auto; font-size: 13px; }
+  .step { border-top: 1px solid #333; padding: 6px 0; display: flex; gap: 8px; }
+  .step img { width: 120px; border-radius: 4px; cursor: pointer; }
+  .refused { color: #f88; } .okay { color: #8f8; }
+  .muted { color: #888; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Tello control</h1>
+  <button onclick="connect(false)">Connect drone</button>
+  <button onclick="connect(true)">Connect fake drone</button>
+  <button onclick="post('/api/disconnect')">Disconnect</button>
+  <span id="msg" class="muted"></span>
+</header>
+<main>
+  <div>
+    <section>
+      <img class="video" src="/video.mjpg" alt="live camera">
+    </section>
+    <section>
+      <h2>Mission log</h2>
+      <div id="result" class="muted">No mission yet.</div>
+      <div class="log" id="log"></div>
+    </section>
+  </div>
+  <div>
+    <section>
+      <h2>Safety</h2>
+      <div class="row">
+        <button class="danger" onclick="manual('land')">LAND (space)</button>
+        <button class="danger" onclick="if(confirmStop()) manual('emergency')">MOTORS OFF (Esc)</button>
+      </div>
+    </section>
+    <section>
+      <h2>Telemetry</h2>
+      <div class="telem" id="telem"><span class="muted">not connected</span></div>
+    </section>
+    <section>
+      <h2>Manual flight</h2>
+      <div class="row" style="margin-bottom:6px">
+        <button class="go" onclick="manual('takeoff')">Take off</button>
+        <label style="margin:0;align-self:center">step cm <input id="step" type="number" value="30" min="20" max="100" style="width:70px"></label>
+      </div>
+      <div class="pad">
+        <button onclick="manual('rotate',-30)">⟲ 30°</button>
+        <button onclick="move('forward')">Forward</button>
+        <button onclick="manual('rotate',30)">⟳ 30°</button>
+        <button onclick="move('left')">Left</button>
+        <button onclick="move('up')">Up</button>
+        <button onclick="move('right')">Right</button>
+        <span></span>
+        <button onclick="move('back')">Back</button>
+        <button onclick="move('down')">Down</button>
+      </div>
+    </section>
+    <section>
+      <h2>AI mission</h2>
+      <form id="mform" onsubmit="startMission(event)">
+        <label>Goal</label>
+        <textarea name="goal" rows="3">Find the target picture in the room and centre it in the camera view.</textarea>
+        <label>Reference photo of the target (optional)</label>
+        <input type="file" name="reference" accept="image/*">
+        <label><input type="checkbox" name="use_demo_target"> use the demo target (fake drone)</label>
+        <div class="row">
+          <div><label>Provider</label>
+            <select name="provider" id="provider" onchange="setModel()">
+              {% for p in models %}<option value="{{p}}" {% if p == s.provider %}selected{% endif %}>{{p}}</option>{% endfor %}
+            </select></div>
+          <div><label>Effort</label>
+            <select name="effort">
+              {% for e in ['low','medium','high'] %}<option {% if e == s.effort %}selected{% endif %}>{{e}}</option>{% endfor %}
+            </select></div>
+        </div>
+        <label>Model</label>
+        <input name="model" id="model" value="{{ s.model_name() }}">
+        <div class="row">
+          <div><label>Max steps</label><input name="max_steps" type="number" value="{{ s.max_steps }}" min="1" max="200"></div>
+          <div><label><input type="checkbox" name="dry_run" {% if s.dry_run %}checked{% endif %}> dry run (motors stay off)</label></div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button class="go" type="submit">Start mission</button>
+          <button type="button" onclick="post('/api/mission/stop')">Stop + land</button>
+        </div>
+      </form>
+    </section>
+  </div>
+</main>
+<script>
+const MODELS = {{ models|tojson }};
+let seen = 0;
+const $ = id => document.getElementById(id);
+function say(t, bad) { $('msg').textContent = t; $('msg').style.color = bad ? '#f88' : '#8f8'; }
+async function post(url, body) {
+  const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
+  const j = await r.json(); say(j.message, !j.ok); return j;
+}
+function connect(fake) { say('connecting...'); post('/api/connect', {fake}); }
+function manual(action, value) { return post('/api/manual', {action, value}); }
+function move(d) { manual(d, parseInt($('step').value)); }
+function confirmStop() { return confirm('Stop the motors? The drone will drop.'); }
+function setModel() { $('model').value = MODELS[$('provider').value] || ''; }
+async function startMission(e) {
+  e.preventDefault(); seen = 0; $('log').innerHTML = '';
+  const r = await fetch('/api/mission/start', {method: 'POST', body: new FormData($('mform'))});
+  const j = await r.json(); say(j.message, !j.ok);
+}
+document.addEventListener('keydown', e => {
+  if (['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) return;
+  if (e.code === 'Space') { e.preventDefault(); manual('land'); }
+  if (e.code === 'Escape') { manual('emergency'); }
+});
+function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+async function poll() {
+  try {
+    const s = await (await fetch('/api/status')).json();
+    const t = s.telemetry;
+    $('telem').innerHTML = !s.connected ? '<span class="muted">not connected</span>' :
+      `<span>Battery</span><b>${t.battery_pct ?? '?'}%</b><span>Height</span><b>${t.height_cm ?? '?'} cm</b>
+       <span>To floor</span><b>${t.tof_cm ?? '?'} cm</b><span>Heading</span><b>${t.yaw_deg ?? '?'}°</b>
+       <span>Flying</span><b>${s.airborne ? 'yes' : 'no'}</b><span>Depth guard</span><b>${esc(s.depth)}</b>
+       <span>Mode</span><b>${s.fake ? 'fake drone' : 'real drone'}</b>`;
+    const m = s.mission;
+    if (m.running) $('result').textContent = 'Mission running...';
+    else if (m.result) $('result').textContent = 'Mission ended: ' + m.result;
+    const ev = await (await fetch('/api/events?since=' + seen)).json();
+    const dir = m.log_dir ? m.log_dir.split(/[\\/]/).pop() : '';
+    for (const r of ev) {
+      seen++;
+      if (r.event !== 'step') { if (r.error) $('log').insertAdjacentHTML('afterbegin', `<div class="step refused">Error: ${esc(r.error)}</div>`); continue; }
+      const img = r.frame ? `<img src="/logs/${dir}/${r.frame}" onclick="window.open(this.src)">` : '';
+      $('log').insertAdjacentHTML('afterbegin', `<div class="step">${img}<div>
+        <b>${r.step}. ${esc(r.tool)}</b> <span class="muted">${esc(JSON.stringify(r.args))}</span><br>
+        <span class="${r.allowed ? 'okay' : 'refused'}">${esc(r.guard)}</span><br>
+        <span class="muted">${esc(r.text)}</span><br>
+        <span class="muted">model ${r.model_s}s${r.drone_s ? ', drone ' + r.drone_s + 's' : ''}${r.dry_run ? ', dry run' : ''}</span></div></div>`);
+    }
+  } catch (e) {}
+  setTimeout(poll, 700);
+}
+poll();
+</script>
+</body>
+</html>

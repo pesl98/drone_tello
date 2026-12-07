@@ -1,0 +1,5 @@
+# Optional: the depth guard (Depth Anything V2). Large download (PyTorch).
+# For an NVIDIA GPU, install torch from https://pytorch.org first.
+torch>=2.2
+transformers>=4.45
+pillow>=10
