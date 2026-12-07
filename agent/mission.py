@@ -7,7 +7,7 @@ from pathlib import Path
 import cv2
 
 from .matcher import TargetMatcher
-from .tools import SYSTEM_PROMPT, TOOLS
+from .tools import SYSTEM_PROMPT, TOOLS, VERIFY_PROMPT, VERIFY_TOOL
 
 LOG_ROOT = Path(__file__).resolve().parents[1] / "logs"
 
@@ -149,23 +149,48 @@ class Mission:
             self._land(args.get("reason", ""))
             return True
         elif t == "report_found":
-            if self.matcher is None:
-                self.result = "found"  # nothing to verify against
-            elif TargetMatcher.is_centered(match or {}):
-                self.result = "found"
-            else:
-                why = ("target not detected" if not (match and match["found"])
-                       else f"target off centre {match['center_offset']}")
-                rec["allowed"], rec["guard"] = False, f"report_found not verified: {why}"
-                self.history.append(f"{step}: report_found -> NOT VERIFIED: {why}. Keep going.")
+            ok, how = self._verify(match)
+            rec["verify"] = how
+            if not ok:
+                rec["allowed"], rec["guard"] = False, f"report_found not verified: {how}"
+                self.history.append(f"{step}: report_found -> NOT VERIFIED: {how}. Keep going.")
                 return False
-            rec["guard"] = "verified"
+            self.result = "found"
+            rec["guard"] = f"verified ({how})"
             self.history.append(f"{step}: report_found -> VERIFIED. Mission complete, hovering.")
             return True
         rec["drone_s"] = round(time.time() - t0, 2)
         self.history.append(f"{step}: {t} {json.dumps(args)} -> ok")
-        time.sleep(0.3 if real else 0)  # let the video catch up
+        if real and t in ("takeoff", "move", "rotate"):
+            self._wait_fresh_frame(time.time() + 0.6)
         return False
+
+    def _wait_fresh_frame(self, after, timeout=3.0):
+        """The Tello video lags; wait for a frame taken after the move settled."""
+        end = time.time() + timeout
+        time.sleep(max(0.0, after - time.time()))
+        while time.time() < end and getattr(self.video, "frame_time", after) < after:
+            time.sleep(0.05)
+
+    def _verify(self, match):
+        """Is the target really in view and centred? Returns (ok, explanation)."""
+        if self.reference is None:
+            return True, "no reference photo to check against"
+        mode = self.s.verify
+        matcher_ok = TargetMatcher.is_centered(match or {})
+        if matcher_ok and mode in ("matcher", "any"):
+            return True, f"image matcher, offset {match['center_offset']}"
+        if mode == "matcher":
+            return False, ("image matcher does not see the target" if not (match and match["found"])
+                           else f"target off centre {match['center_offset']}")
+        frame = self.video.frame
+        img = jpeg(frame) if frame is not None else None
+        d = self.provider.decide(VERIFY_PROMPT, "Is the target visible and centred in the current frame?",
+                                 image=img, reference=self.ref_jpeg, tools=[VERIFY_TOOL])
+        a = d.args if d.tool == "verdict" else {}
+        if a.get("target_visible") and a.get("centred"):
+            return True, f"second model check: {a.get('reason', '')}"[:200]
+        return False, f"second model check said no: {a.get('reason', d.text)}"[:200]
 
     def _emit(self, rec):
         self.records.append(rec)

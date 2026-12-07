@@ -148,13 +148,17 @@ class MockProvider(Provider):
     """Plays a fixed script: rotate until the step limit, or a given list of calls."""
     name = "mock"
 
-    def __init__(self, model="mock", effort="low", script=None):
+    def __init__(self, model="mock", effort="low", script=None, verdict=False):
         super().__init__(model, effort)
+        self.verdict = verdict  # answer to the harness's second-opinion check
         self.script = list(script or [("takeoff", {}), ("rotate", {"degrees": 45}),
                                       ("rotate", {"degrees": 45}), ("land", {})])
 
     def _decide(self, system, text, image, reference, tools):
         time.sleep(0.2)
+        if [t["name"] for t in tools] == ["verdict"]:
+            v = self.verdict
+            return Decision("verdict", {"target_visible": v, "centred": v, "reason": "mock verdict"})
         if not self.script:
             return Decision("land", {}, "script finished")
         tool, args = self.script.pop(0)

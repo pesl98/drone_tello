@@ -1,27 +1,36 @@
 """Checks that the target picture is really in view (and roughly centred).
 
-ORB features + ratio test + RANSAC homography. No model, runs in milliseconds.
+SIFT features + ratio test + RANSAC homography. No model, runs in milliseconds.
 """
 import cv2
 import numpy as np
 
 
 class TargetMatcher:
-    def __init__(self, reference_bgr, min_inliers=15):
-        self.orb = cv2.ORB_create(1500)
-        self.bf = cv2.BFMatcher(cv2.NORM_HAMMING)
+    def __init__(self, reference_bgr, min_inliers=12):
+        # SIFT finds more stable points than ORB on plain, light objects.
+        self.det = cv2.SIFT_create(2000)
+        self.bf = cv2.BFMatcher(cv2.NORM_L2)
+        self.clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
         self.min_inliers = min_inliers
-        g = cv2.cvtColor(reference_bgr, cv2.COLOR_BGR2GRAY)
+        ref = reference_bgr
+        h, w = ref.shape[:2]
+        if w > 800:  # phone photos are huge; keep matching fast
+            ref = cv2.resize(ref, (800, int(h * 800 / w)))
+        g = self._gray(ref)
         self.ref_shape = g.shape
-        self.kp_ref, self.des_ref = self.orb.detectAndCompute(g, None)
+        self.kp_ref, self.des_ref = self.det.detectAndCompute(g, None)
+
+    def _gray(self, bgr):
+        return self.clahe.apply(cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY))
 
     def match(self, frame_bgr):
         """Returns dict(found, inliers, center_offset) with offset in -1..1 per axis."""
         res = {"found": False, "inliers": 0, "center_offset": None}
         if self.des_ref is None or frame_bgr is None:
             return res
-        g = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2GRAY)
-        kp, des = self.orb.detectAndCompute(g, None)
+        g = self._gray(frame_bgr)
+        kp, des = self.det.detectAndCompute(g, None)
         if des is None or len(kp) < 8:
             return res
         pairs = self.bf.knnMatch(self.des_ref, des, k=2)

@@ -129,3 +129,21 @@ def test_failed_connect_frees_ports(monkeypatch):
         except Exception as e:
             assert "TELLO Wi-Fi" in str(e), e
         assert ctl.drone is None and ctl.telem is None
+
+
+def test_model_verify_when_matcher_misses():
+    """White bust case: the matcher can't see it, the second model check confirms it."""
+    import numpy as np
+    w, drone, telem, video = world()
+    plain = np.full((300, 400, 3), 235, np.uint8)  # featureless reference: matcher always misses
+    script = [("takeoff", {}), ("report_found", {"note": "bust centred"})]
+    m = Mission(drone, telem, video, MockProvider(script=script, verdict=True), Guard(settings()),
+                settings(), "find the bust", plain)
+    m.run()
+    assert m.result == "found" and "second model check" in m.records[-2]["guard"]
+
+    w, drone, telem, video = world()
+    m = Mission(drone, telem, video, MockProvider(script=list(script), verdict=True), Guard(settings()),
+                settings(verify="matcher"), "find the bust", plain)
+    m.run()
+    assert m.result != "found"

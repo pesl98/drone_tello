@@ -80,7 +80,10 @@ Every action passes `agent/guard.py` before the drone moves:
 - Forward moves need 0.35 m clearance left, measured by the depth model. Without it, forward is capped at 40 cm.
 - Back, left and right are capped at 50 cm (the camera can't see that way).
 - Under 20% battery the drone lands.
-- `report_found` only counts when the image matcher sees the reference picture near the centre.
+- `report_found` is double-checked (`VERIFY=any`): first the image matcher, and if that can't confirm it, a
+  separate model call compares the frame with the reference photo. The matcher works well on flat, textured
+  targets (posters, paintings); plain objects like a white statue need the model check.
+- Crop the reference photo to the object. Background in the photo (windows, buildings) confuses the matcher.
 
 ## Layout
 

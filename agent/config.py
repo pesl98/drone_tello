@@ -55,6 +55,7 @@ class Settings:
     provider: str = field(default_factory=lambda: os.getenv("PROVIDER", "anthropic"))
     model: str = field(default_factory=lambda: os.getenv("MODEL", ""))
     effort: str = field(default_factory=lambda: os.getenv("EFFORT", "low"))
+    verify: str = field(default_factory=lambda: os.getenv("VERIFY", "any"))  # matcher | model | any
     max_steps: int = field(default_factory=lambda: int(os.getenv("MAX_STEPS", "40")))
     dry_run: bool = field(default_factory=lambda: _bool("DRY_RUN", False))
     use_depth: bool = field(default_factory=lambda: _bool("USE_DEPTH", True))
