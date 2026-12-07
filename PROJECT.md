@@ -1,0 +1,124 @@
+# Claude flies a Tello drone
+
+Project write-up, December 2026. Repo: `pesl98/drone_trello`, branch `phase-1-3`.
+
+## Goal
+
+Recreate [Oleks Gorpynich's experiment](https://oleksgorpynich.com/blog/claude-drone): a large language model
+flies a cheap DJI/Ryze Tello drone, using only the camera image, to find an object in a room and centre it.
+The model never sends raw commands. It calls tools, and a harness checks each call for safety before the
+drone moves.
+
+## What we did
+
+| Step | Result |
+| --- | --- |
+| Plan | 7-phase plan, based on the blog post (the author published no code) |
+| Driver | Python UDP driver for the Tello SDK: commands (8889), telemetry (8890), H.264 video (11111) |
+| Hardware test | `scripts/manual_test.py`: take off, turn, take photos, land. Worked first time on Peter's Tello |
+| Agent loop | Each step: newest frame + telemetry + short step history -> model -> one tool call -> safety guard -> drone |
+| Model providers | Swappable: Claude (Anthropic API), OpenRouter, Ollama (local), mock |
+| Safety guard | Limits on every move, optional depth model (Depth Anything V2) for forward clearance |
+| "Found" check | Image matcher, plus a second, independent model check of the claim |
+| Control panel | Flask web app: live video, telemetry, manual flight, mission form, dry run, step log with frames |
+| Real flights | Two AI missions on 7 Dec 2026 (see Results) |
+
+Problems solved on the way: the laptop needs two networks (drone Wi-Fi plus a cable for internet); the Tello
+sends binary status packets on the command port, which broke the first connect; Windows reports an unreachable
+drone as `WinError 10054`; a failed connect left UDP ports locked.
+
+## Results
+
+Two missions, flown for real with Claude (`claude-opus-5-5`, effort `low`):
+
+1. **"Find the picture" (no reference photo), 23 steps.** Claude scanned the room in 45 degree turns, completed
+   a full turn, moved sideways, then found a framed race-car picture and climbed to frame it.
+2. **"Find this bust" (reference photo of a white statue on a windowsill), 30 steps.** Claude recognised the
+   bust in the first frames and kept it in view the whole flight. By step 30 it was almost centred.
+
+What worked:
+
+- Recognition and reasoning were good. Claude correctly described what it saw and why it chose each action.
+- Model time was 1.5 to 4 seconds per step, about 2.5 s on average. A full step took about 4 s. The blog
+  reported about 9 s.
+- The guard and logging worked. Every step is saved with its frame in `logs/`.
+
+What did not work (fixed, not yet re-flown):
+
+- **Overshooting:** it turned +30 and -30 degrees back and forth around a target that was about 15 degrees off.
+  Fix: centring rules in the prompt (small turns near the centre) and waiting for a fresh frame after each move.
+- **No "found":** the feature matcher matched the background (window, buildings) of the reference photo instead
+  of the plain white bust, and Claude waited for it. Fix: Claude reports "found" itself; a second model call
+  confirms it when the matcher can't.
+
+## How it works
+
+```
+ camera frame (UDP 11111) --> newest-frame decoder --+--> model provider --> one tool call
+ telemetry    (UDP 8890)  --> height, battery, yaw --+         |
+                                                               v
+                         drone <-- driver (UDP 8889) <-- safety guard (limits, depth)
+```
+
+- **Tools the model can call:** `takeoff`, `move(direction, cm)`, `rotate(degrees)`, `hover`,
+  `report_found(note)`, `give_up(reason)`, `land`.
+- **Stateless steps:** every request carries the goal, telemetry, the last 10 steps as text and the current
+  frame (640 px JPEG). This keeps requests small and works the same with every provider.
+- **Safety guard (`agent/guard.py`):** moves 20 to 100 cm, turns up to 90 degrees, max 2 m high, at least
+  30 cm above the floor, land under 20% battery. Forward moves need 0.35 m clearance (depth model), otherwise
+  they are capped at 40 cm. Sideways and back moves are capped at 50 cm, because the camera can't see that way.
+- **Move commands are never retried** (not safe to repeat). Queries are retried.
+- **Keep-alive:** a status query every 5 s, because the Tello lands itself after 15 s without commands.
+- **Panel:** Space lands, Esc stops the motors. Dry run uses live video but never moves the drone.
+
+## Hardware limits (Ryze Tello)
+
+| Limit | Effect |
+| --- | --- |
+| One fixed forward camera, no gimbal | Can't look down or sideways; must turn the whole drone to scan |
+| No obstacle sensors | All collision safety comes from guessing depth from one image |
+| 720p video over Wi-Fi with lag and artefacts | Decisions use slightly old, blurry frames |
+| Drone is its own Wi-Fi access point (plain Tello) | Laptop needs a second network for internet |
+| About 10 min flight time per battery, 80 g airframe | Short missions; drifts in drafts; heating vents can push it |
+| Position only by downward sensor, no GPS | Drifts over time; moves are approximate (a "50 cm" move isn't exact) |
+| Coarse commands (min 20 cm, step-by-step) | Fine centring is slow; no smooth tracking |
+| Closed firmware, SDK 1.3 | No access to raw sensors; binary packets mixed into the text channel |
+
+## Next project: the same concept on a DJI RoboMaster S1
+
+The RoboMaster S1 is a ground robot with mecanum wheels (moves in any direction), a 2-axis gimbal with a
+camera, a gel-bead and infrared blaster, hit sensors, and on-board vision (lines, markers, people, gestures).
+
+**Why it fits well**
+
+- Ground robot: no crashes from the air, longer runs, and no hovering drift.
+- Gimbal: the camera can look around without moving the robot, so scanning and centring are much easier.
+- Better sensors: wheel odometry, IMU, armour hit sensors, built-in detection of markers and people.
+- The same harness design carries over: newest frame -> model -> tool call -> guard -> robot.
+
+**The catch: SDK access.** DJI's official [Plaintext SDK](https://robomaster-dev.readthedocs.io/en/latest/text_sdk/intro.html)
+(TCP port 40923, video and push streams, the `robomaster` Python package) is officially for the
+**RoboMaster EP**. On the S1 it has to be [unlocked with a community hack](https://github-wiki-see.page/m/HU-ICT-LAB/RobotWars/wiki/Enabeling-the-API-on-S1)
+that uses the app's Python sandbox to enable ADB and install the EP's SDK files. It can void the warranty
+and a firmware update could block it. Connection options are in DJI's
+[access methods page](https://robomaster-dev.readthedocs.io/en/latest/text_sdk/connection.html):
+Wi-Fi direct (192.168.2.1), USB (192.168.42.2) or the robot joining your home network, which also solves
+the two-network problem.
+
+**Suggested plan**
+
+1. Unlock the SDK on the S1 (or use an EP Core) and confirm the text SDK: `command;`, chassis, gimbal, video.
+2. Write `robomaster/driver.py` with the same interface style as `tello/driver.py`, plus a fake robot for tests.
+3. New tools: `drive(x, y, cm)`, `turn(degrees)`, `gimbal(pitch, yaw)`, `look_around`, `report_found`,
+   later `follow(target)` and `fire` (off by default).
+4. Guard for a ground robot: speed limit, stop on hit sensor, depth check before driving forward,
+   no blaster unless enabled.
+5. Missions: find and centre an object, patrol a route, follow a person, find a vision marker.
+6. Reuse the panel, providers, logging and verification unchanged.
+
+**Expected gains over the Tello:** gimbal for centring, no flight-time limit of 10 minutes, safer testing,
+built-in vision as a second opinion.
+
+## How to run
+
+See `README.md`: setup, network, `python app.py`, then `http://127.0.0.1:5000`.
