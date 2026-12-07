@@ -30,16 +30,20 @@ class Telemetry:
         self.state = {}
         self.updated = 0.0
         self._on = True
-        threading.Thread(target=self._loop, daemon=True).start()
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
 
     def _loop(self):
-        while self._on:
-            try:
-                data, _ = self.sock.recvfrom(2048)
-            except (socket.timeout, OSError):
-                continue
-            self.state = parse_state(data.decode(errors="replace"))
-            self.updated = time.time()
+        try:
+            while self._on:
+                try:
+                    data, _ = self.sock.recvfrom(2048)
+                except (socket.timeout, OSError):
+                    continue
+                self.state = parse_state(data.decode(errors="replace"))
+                self.updated = time.time()
+        finally:
+            self.sock.close()
 
     def summary(self):
         s = self.state
@@ -53,5 +57,6 @@ class Telemetry:
         }
 
     def close(self):
+        # The reader thread closes the socket, so the port is really free afterwards.
         self._on = False
-        self.sock.close()
+        self._thread.join(timeout=2)

@@ -19,8 +19,20 @@ copy .env.example .env   # then fill in your API key(s)
 
 ## Network
 
-A plain Tello is its own Wi-Fi access point (`TELLO-xxxxxx`). Join it with the laptop's Wi-Fi.
-For internet at the same time (needed later for Claude), use Ethernet or a USB Wi-Fi dongle.
+A plain Tello is its own Wi-Fi access point (`TELLO-xxxxxx`) without internet. So:
+
+- **Wi-Fi** -> `TELLO-xxxxxx` (the drone)
+- **Ethernet cable** (or phone USB tethering) -> internet (for Claude / OpenRouter)
+
+If websites stop loading once both are connected, Windows is sending internet traffic to the drone.
+Give the cable priority (PowerShell as administrator; check names with `Get-NetIPInterface`):
+
+```powershell
+Set-NetIPInterface -InterfaceAlias "Ethernet" -InterfaceMetric 10
+Set-NetIPInterface -InterfaceAlias "Wi-Fi" -InterfaceMetric 50
+```
+
+Close `manual_test.py` and the Tello phone app before using the panel: only one program can talk to the drone.
 
 The first time Python runs, Windows asks to allow it through the firewall.
 Allow it on **private and public** networks, or no telemetry or video arrives (UDP 8890 and 11111).

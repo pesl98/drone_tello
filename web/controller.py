@@ -31,20 +31,40 @@ class Controller:
         if self.drone is not None:
             return "already connected"
         fake = self.settings.fake_drone if fake is None else fake
-        if fake:
-            from tello.fake import FakeTello, FakeTelemetry, FakeVideo, FakeWorld
-            world = FakeWorld(target_bgr=_demo_target())
-            self.drone, self.telem, self.video = FakeTello(world), FakeTelemetry(world), FakeVideo(world)
-        else:
-            from tello import Tello, Telemetry, VideoFeed
-            self.drone, self.telem = Tello(), Telemetry()
-            self.drone.connect()
-            self.drone.stream_on()
-            self.video = VideoFeed()
+        try:
+            if fake:
+                from tello.fake import FakeTello, FakeTelemetry, FakeVideo, FakeWorld
+                world = FakeWorld(target_bgr=_demo_target())
+                self.drone, self.telem, self.video = FakeTello(world), FakeTelemetry(world), FakeVideo(world)
+                msg = "connected (fake drone)"
+            else:
+                from tello import Tello, Telemetry, VideoFeed
+                try:
+                    self.drone = Tello()
+                    self.telem = Telemetry()
+                except OSError as e:
+                    raise RuntimeError(f"UDP port busy ({e}). Close other drone scripts or apps "
+                                       "(manual_test.py, the Tello app) and try again.")
+                self.drone.connect()
+                bat = self.drone.battery()
+                self.drone.stream_on()
+                self.video = VideoFeed()
+                msg = f"connected, battery {bat}%"
+        except Exception:
+            self._close_parts()   # free the UDP ports so the next try can bind them
+            raise
         self.fake = fake
         if self.settings.use_depth and self.depth is None:
             threading.Thread(target=self._load_depth, daemon=True).start()
-        return "connected (fake drone)" if fake else f"connected, battery {self.drone.battery()}%"
+        return msg
+
+    def _close_parts(self):
+        for part in (self.video, self.telem, self.drone):
+            try:
+                part and part.close()
+            except Exception:
+                pass
+        self.drone = self.telem = self.video = None
 
     def _load_depth(self):
         self.depth_status = "loading"
@@ -57,12 +77,7 @@ class Controller:
 
     def disconnect(self):
         self.stop_mission()
-        for part in (self.video, self.telem, self.drone):
-            try:
-                part and part.close()
-            except Exception:
-                pass
-        self.drone = self.telem = self.video = None
+        self._close_parts()
         return "disconnected"
 
     # ---------------------------------------------------------- manual

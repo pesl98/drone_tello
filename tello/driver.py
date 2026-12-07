@@ -48,10 +48,12 @@ class Tello:
                     reply = data.decode(errors="replace").strip()
                     self.log.append((time.time(), cmd, reply))
                     return reply
-                except socket.timeout:
-                    self.log.append((time.time(), cmd, "<timeout>"))
+                except (socket.timeout, ConnectionResetError) as e:
+                    # Windows raises ConnectionResetError (WinError 10054) when the
+                    # drone is unreachable, e.g. the laptop is not on the TELLO Wi-Fi.
+                    self.log.append((time.time(), cmd, f"<{type(e).__name__}>"))
                     if attempt == retries:
-                        raise TelloError(f"no reply to '{cmd}' after {timeout}s")
+                        raise TelloError(f"no reply to '{cmd}' (is the laptop on the TELLO Wi-Fi?)")
 
     def _drain(self):
         """Drop stale replies left over from earlier timeouts."""
@@ -98,7 +100,13 @@ class Tello:
 
     # ---- queries -----------------------------------------------------------
     def battery(self):
-        return int(self.send("battery?"))
+        # A late 'ok' from an earlier command can arrive first: read until a number.
+        for _ in range(3):
+            reply = self.send("battery?")
+            digits = "".join(ch for ch in reply if ch.isdigit())
+            if digits and reply.strip().lower() not in ("ok", "error"):
+                return int(digits)
+        raise TelloError(f"battery? gave '{reply}'")
 
     # ---- flight --------------------------------------------------------------
     def takeoff(self):

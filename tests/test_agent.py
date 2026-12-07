@@ -110,3 +110,22 @@ def test_web_app_fake_mission():
     assert c.get("/api/status").json["mission"]["result"] == "landed"
     assert len(c.get("/api/events").json) >= 4
     c.post("/api/disconnect")
+
+
+def test_failed_connect_frees_ports(monkeypatch):
+    """A failed real connect must release UDP 8889/8890, so a retry isn't 'port busy'."""
+    import functools
+    import tello
+    from tello import driver as drv
+    from web.controller import Controller
+
+    monkeypatch.setattr(drv, "CMD_PORT", 18899)  # nothing listens here
+    monkeypatch.setattr(tello, "Tello", functools.partial(drv.Tello, ip="127.0.0.1", timeout=0.2, local_port=18898))
+    ctl = Controller(settings(use_depth=False))
+    for _ in range(2):
+        try:
+            ctl.connect(fake=False)
+            assert False, "should fail"
+        except Exception as e:
+            assert "TELLO Wi-Fi" in str(e), e
+        assert ctl.drone is None and ctl.telem is None
