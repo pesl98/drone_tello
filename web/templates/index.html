@@ -98,6 +98,7 @@
               {% for e in ['low','medium','high'] %}<option {% if e == s.effort %}selected{% endif %}>{{e}}</option>{% endfor %}
             </select></div>
         </div>
+        <div id="keys" class="muted" style="font-size:12px;margin-top:6px"></div>
         <label>Model</label>
         <input name="model" id="model" value="{{ s.model_name() }}">
         <div class="row">
@@ -146,6 +147,7 @@ async function poll() {
        <span>To floor</span><b>${t.tof_cm ?? '?'} cm</b><span>Heading</span><b>${t.yaw_deg ?? '?'}°</b>
        <span>Flying</span><b>${s.airborne ? 'yes' : 'no'}</b><span>Depth guard</span><b>${esc(s.depth)}</b>
        <span>Mode</span><b>${s.fake ? 'fake drone' : 'real drone'}</b>`;
+    $('keys').textContent = 'API keys: Claude ' + (s.keys.anthropic ? 'set' : 'missing') + ', OpenRouter ' + (s.keys.openrouter ? 'set' : 'missing');
     const m = s.mission;
     if (m.running) $('result').textContent = 'Mission running...';
     else if (m.result) $('result').textContent = 'Mission ended: ' + m.result;

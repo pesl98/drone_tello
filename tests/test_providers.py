@@ -40,3 +40,15 @@ def test_openai_compat_request(monkeypatch):
     assert d.tool == "move" and d.args == {"direction": "forward", "cm": 30}
     assert seen["tools"][0]["type"] == "function"
     assert seen["messages"][1]["content"][1]["image_url"]["url"].startswith("data:image/jpeg;base64,")
+
+
+def test_missing_key_is_clear(monkeypatch):
+    import pytest
+    from agent import config
+    from agent.providers import make_provider
+    monkeypatch.setenv("OPENROUTER_API_KEY", "")
+    with pytest.raises(RuntimeError, match="OPENROUTER_API_KEY is empty"):
+        make_provider(config.Settings(provider="openrouter"))
+    monkeypatch.setenv("OPENROUTER_API_KEY", ' "sk-or-x" ')
+    p = make_provider(config.Settings(provider="openrouter"))
+    assert p.client.api_key == "sk-or-x"

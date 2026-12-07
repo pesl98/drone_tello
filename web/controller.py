@@ -6,7 +6,7 @@ from dataclasses import replace
 import cv2
 import numpy as np
 
-from agent.config import Settings
+from agent.config import Settings, key_status
 from agent.guard import Guard
 from agent.mission import Mission
 from agent.providers import make_provider
@@ -163,6 +163,7 @@ class Controller:
             "airborne": self.airborne,
             "telemetry": self.telem.summary() if self.telem else None,
             "depth": self.depth_status,
+            "keys": key_status(),
             "mission": {"running": self.mission_running(),
                         "result": m.result if m else None,
                         "log_dir": str(m.log_dir) if m else None},

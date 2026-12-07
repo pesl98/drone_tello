@@ -54,7 +54,8 @@ class AnthropicProvider(Provider):
     def __init__(self, model, effort="low"):
         super().__init__(model, effort)
         import anthropic
-        self.client = anthropic.Anthropic()  # reads ANTHROPIC_API_KEY
+        from .config import get_key
+        self.client = anthropic.Anthropic(api_key=get_key("anthropic"))
 
     def _decide(self, system, text, image, reference, tools):
         content = []
@@ -166,8 +167,9 @@ def make_provider(settings):
     if p == "anthropic":
         return AnthropicProvider(model, settings.effort)
     if p == "openrouter":
+        from .config import get_key
         return OpenAICompatProvider(model, settings.effort, settings.openrouter_base,
-                                    os.getenv("OPENROUTER_API_KEY"), name="openrouter")
+                                    get_key("openrouter"), name="openrouter")
     if p == "ollama":
         return OpenAICompatProvider(model, settings.effort, settings.ollama_base,
                                     "ollama", name="ollama")

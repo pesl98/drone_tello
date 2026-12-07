@@ -3,11 +3,38 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]
+ENV_FILE = ROOT / ".env"
+
 try:
     from dotenv import load_dotenv
-    load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+    load_dotenv(ENV_FILE, override=True)
 except ImportError:
     pass
+
+KEY_VARS = {"anthropic": "ANTHROPIC_API_KEY", "openrouter": "OPENROUTER_API_KEY"}
+
+
+def get_key(provider):
+    """The API key for a provider, or a clear error saying how to set it."""
+    var = KEY_VARS.get(provider)
+    if var is None:
+        return None
+    val = (os.getenv(var) or "").strip().strip('"').strip("'")
+    if val:
+        return val
+    hint = ""
+    if not ENV_FILE.exists():
+        if (ROOT / ".env.txt").exists():
+            hint = " Your file is named .env.txt (Notepad adds .txt): rename it to .env."
+        else:
+            hint = f" No .env file found in {ROOT}."
+    raise RuntimeError(f"{var} is empty. Put {var}=your-key in {ENV_FILE} and restart app.py.{hint}")
+
+
+def key_status():
+    """Which keys are set (never the values)."""
+    return {p: bool((os.getenv(v) or "").strip()) for p, v in KEY_VARS.items()}
 
 
 def _bool(name, default=False):
