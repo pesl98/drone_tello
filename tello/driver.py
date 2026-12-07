@@ -19,6 +19,13 @@ class TelloError(RuntimeError):
     pass
 
 
+def is_text_reply(data):
+    """True for SDK replies like b'ok', b'error ...', b'87'. False for binary packets."""
+    if not data or data[0] == 0xCC or len(data) > 200:
+        return False
+    return all(32 <= b < 127 or b in (9, 10, 13) for b in data)
+
+
 class Tello:
     def __init__(self, ip=TELLO_IP, timeout=7.0, local_port=CMD_PORT):
         self.addr = (ip, CMD_PORT)
@@ -29,6 +36,7 @@ class Tello:
         self._last_cmd = time.monotonic()
         self._keepalive_on = False
         self.log = []  # (time, command, reply)
+        self.skipped_binary = 0
 
     # ---- low level -------------------------------------------------------
     def send(self, cmd, timeout=None, retries=None):
@@ -42,10 +50,8 @@ class Tello:
                 self._drain()
                 self.sock.sendto(cmd.encode(), self.addr)
                 self._last_cmd = time.monotonic()
-                self.sock.settimeout(timeout)
                 try:
-                    data, _ = self.sock.recvfrom(1024)
-                    reply = data.decode(errors="replace").strip()
+                    reply = self._recv_text(timeout)
                     self.log.append((time.time(), cmd, reply))
                     return reply
                 except (socket.timeout, ConnectionResetError) as e:
@@ -54,6 +60,20 @@ class Tello:
                     self.log.append((time.time(), cmd, f"<{type(e).__name__}>"))
                     if attempt == retries:
                         raise TelloError(f"no reply to '{cmd}' (is the laptop on the TELLO Wi-Fi?)")
+
+    def _recv_text(self, timeout):
+        """Wait for a text reply. Skips the binary packets some Tello firmware
+        also sends on this port (they start with 0xCC, e.g. the 'BUILD ...' log)."""
+        deadline = time.monotonic() + timeout
+        while True:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise socket.timeout()
+            self.sock.settimeout(left)
+            data, _ = self.sock.recvfrom(2048)
+            if is_text_reply(data):
+                return data.decode("ascii").strip()
+            self.skipped_binary += 1
 
     def _drain(self):
         """Drop stale replies left over from earlier timeouts."""

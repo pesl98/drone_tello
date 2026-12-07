@@ -74,3 +74,29 @@ def test_queries_retried(monkeypatch):
 def test_parse_state():
     s = parse_state("pitch:0;roll:-1;yaw:12;h:80;bat:76;baro:12.34;\r\n")
     assert s["h"] == 80 and s["bat"] == 76 and s["baro"] == 12.34 and s["roll"] == -1
+
+
+def test_binary_packets_skipped(monkeypatch):
+    """Some firmware sends binary log packets (0xCC ... BUILD ...) on 8889. Skip them."""
+    junk = bytes([0xCC, 0x58, 0x00, 0x7C]) + b"\x00\x01BUILD May 7 2019 12:02:11" + b"\xff\x55" * 20
+    monkeypatch.setattr(drv, "CMD_PORT", 18892)
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.bind(("127.0.0.1", 18892))
+    s.settimeout(3)
+
+    def loop():
+        try:
+            while True:
+                data, addr = s.recvfrom(1024)
+                s.sendto(junk, addr)
+                s.sendto(junk, addr)
+                s.sendto(b"ok" if data != b"battery?" else b"91\r\n", addr)
+        except OSError:
+            pass
+
+    threading.Thread(target=loop, daemon=True).start()
+    t = drv.Tello(ip="127.0.0.1", timeout=1, local_port=0)
+    t.cmd("command")
+    assert t.battery() == 91
+    assert t.skipped_binary >= 4
+    t.close(); s.close()
