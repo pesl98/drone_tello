@@ -160,6 +160,60 @@ without firing gel beads.
 **Expected gains over the Tello:** gimbal for centring, no flight-time limit of 10 minutes, safer testing,
 built-in vision as a second opinion.
 
+### Progress so far (8 December 2026)
+
+The S1 is unlocked and under SDK control from the PC. Confirmed on the real robot (firmware `00.06.0521`):
+
+- **SDK link over USB.** The `robomaster` Python SDK connects over RNDIS (robot `192.168.42.2`, PC
+  `192.168.42.3`). Serial and firmware version read back.
+- **Camera.** Live 1280x720 frames to the PC.
+- **Gimbal.** Relative pitch/yaw moves and recenter.
+- **Telemetry.** Battery, attitude and chassis-position push streams.
+- **Code.** A new `s1/` package parallel to `tello/`: `driver.py`, `telemetry.py`, `video.py` and a
+  hardware-free `fake.py`, with `scripts/manual_test_s1.py` (the first hardware test) and
+  `tests/test_fake_s1.py` (7 passing). It is named `s1`, not `robomaster`, so it does not shadow the pip SDK.
+
+Two fixes were needed and are worth recording:
+
+- **Bringing up the SDK on `00.06.0521`.** The community hack's `patch.sh` relaunches the DJI services with
+  init's `start`/`stop`, which this firmware's shell lacks, so the SDK port never opened. The services do
+  start through init's property channel instead, over root adb:
+  `setprop ctl.start dji_sys; setprop ctl.start dji_hdvt_uav; setprop ctl.start dji_vision`.
+  Launching the daemons bare from the shell does not work.
+- **An SDK bug.** `robomaster` 0.1.1.68 compares the connection type with `is`, so a non-interned string
+  (e.g. one from `sys.argv`) matches no branch and crashes the connect with `UnboundLocalError: proxy_addr`.
+  `s1/driver.py` maps the type to the SDK's own constants to avoid it.
+
+### Do we have full control? Not yet — current limitations
+
+Confirmed: SDK connection, camera, gimbal, telemetry. **Not yet exercised or confirmed on hardware:**
+
+- **Driving (chassis wheels).** `drive` / `turn` are written but have never run on the real robot.
+- **Blaster.** Never fired; kept disabled in the driver (`fire_enabled=False`).
+- **Audio.** Playing sounds on the speaker and recording the camera mic are untested on this unlocked S1.
+- **Other SDK modules** (LEDs, vision/marker detection, armour hit sensors) are available but untried here.
+
+Setup is manual and does not survive a power-cycle:
+
+- **USB only so far.** The robot was in USB mode; AP (join `RMS1-...`) and STA (home Wi-Fi) are untested from this PC.
+- **No DHCP on the USB link.** The PC's USB adapter must be set by hand to a static `192.168.42.3/24` (needs admin).
+- **The unlock resets on reboot.** After each power-off the bind-mounts and services must be re-applied
+  (re-run the hack, then the `setprop ctl.start` lines) before the SDK works again.
+- **Battery runs down fast** and was at 6%; keep it on charge between sessions.
+
+### Next steps (tomorrow)
+
+1. **Charge, reconnect, re-run** `scripts/manual_test_s1.py rndis` to confirm the link (re-apply the service
+   bring-up first if the robot was powered off).
+2. **Test driving on hardware:** robot up on a box with the wheels clear, a short `drive` then `turn`, then on
+   the floor. Ask before any wheel move.
+3. **Wire the S1 into the agent loop:** S1 tools (`drive`, `turn`, `gimbal`, `look_around`, `report_found`,
+   `give_up`) and a ground-robot guard (speed cap, depth check before driving forward, stop on hit sensor,
+   blaster off).
+4. **Reuse the panel, providers and logging** with the S1 as for the Tello; add `FAKE_S1` wiring in the controller.
+5. **First S1 mission:** find and centre an object, using the gimbal to scan.
+6. **Later:** audio in/out for voice, then the fun missions.
+
 ## How to run
 
 See `README.md`: setup, network, `python app.py`, then `http://127.0.0.1:5000`.
