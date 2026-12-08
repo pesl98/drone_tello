@@ -114,7 +114,48 @@ the two-network problem.
 4. Guard for a ground robot: speed limit, stop on hit sensor, depth check before driving forward,
    no blaster unless enabled.
 5. Missions: find and centre an object, patrol a route, follow a person, find a vision marker.
+   Add voice (below) once driving works.
 6. Reuse the panel, providers, logging and verification unchanged.
+
+
+**Voice: talk to the robot, and it talks back**
+
+The S1 has a speaker and its camera has a microphone, so missions can be spoken instead of typed.
+
+- **Listen:** the SDK has an audio stream, and the EP Python SDK can record it
+  (`ep_camera.record_audio(save_file, seconds, sample_rate)`, see
+  [Getting started (EP)](https://robomaster-dev.readthedocs.io/en/latest/python_sdk/beginner_ep.html)).
+  Turn speech into text on the laptop (for example Whisper locally, or a speech-to-text API), then hand the text
+  to the agent as the goal: "go find the red car", "stop", "come back".
+- **Talk back:** turn Claude's short reasoning or result into speech on the laptop (text-to-speech), and play the
+  WAV file on the robot's speaker. The EP Python SDK has audio playback, but check it works on an unlocked S1.
+  If it doesn't, play it on the laptop speaker instead.
+- **Safety words:** "stop" and "freeze" are handled by the harness directly, without waiting for the model.
+- **New tools:** `say(text)` for the model, plus a `listen` step between missions.
+
+**Fun things to try**
+
+Safety first for the blaster: everyone in the room wears eye protection (glasses or goggles), only shoot at
+objects, never at people or pets, keep a clear backstop behind the targets, and keep `fire` switched off in
+the guard until a mission really needs it. The infrared beam is the safe option indoors: it scores hits
+without firing gel beads.
+
+1. **Toy soldier hunt:** set up plastic model soldiers around the room. Claude searches, counts them, aims with
+   the gimbal, says "target acquired", and fires the infrared beam (or gel beads, with eye protection on).
+   Score: soldiers found and hit per minute.
+2. **Hide and seek:** hide a toy, say "find the dinosaur", and Claude searches the room and reports where it is.
+3. **Guard dog:** the robot watches a doorway and says "Who goes there?" when a person walks in.
+4. **Tour guide:** Claude drives round the room and describes what it sees, out loud.
+5. **Treasure map:** put RoboMaster vision markers around the house as clues. Each marker tells Claude where to
+   go next.
+6. **Follow me:** the robot follows you around and keeps you centred with the gimbal.
+7. **Sock patrol:** find socks and other things lying on the floor, and report a "tidy-up list".
+8. **Laser tag:** two S1 robots, two Claude players, infrared hits only. The built-in hit sensors keep score.
+9. **Drone + robot team:** the Tello flies up and spots a target, and the S1 drives to it.
+10. **Obstacle course:** build a course with books and boxes. Claude must reach a goal without touching anything.
+11. **Simon says:** you say commands ("turn left", "shoot the blue soldier") and Claude only obeys when you say
+    "Simon says".
+12. **Commentator:** Claude commentates its own mission like a sports reporter, out loud.
 
 **Expected gains over the Tello:** gimbal for centring, no flight-time limit of 10 minutes, safer testing,
 built-in vision as a second opinion.
