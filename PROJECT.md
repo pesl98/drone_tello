@@ -201,6 +201,41 @@ Setup is manual and does not survive a power-cycle:
   (re-run the hack, then the `setprop ctl.start` lines) before the SDK works again.
 - **Battery runs down fast** and was at 6%; keep it on charge between sessions.
 
+### Getting control of the S1: unlock and connection options
+
+**1. Unlock the SDK (what we did).** The S1 ships with the SDK switched off. On firmware `00.06.0521`:
+
+- Get root adb through the community hack (the RoboMaster app's Python sandbox escape).
+- Bind-mount the EP's `dji.json` and the patched `dji_hdvt_uav` over the stock files.
+- Start the services through init's property channel (this firmware's init has no `start`/`stop`, so the
+  hack's `patch.sh` fails):
+  `adb shell "setprop ctl.start dji_sys; setprop ctl.start dji_hdvt_uav; setprop ctl.start dji_vision"`.
+- **It resets on every power-off.** The bind-mounts and service start must be re-applied after each boot.
+
+**2. Send commands once unlocked.** Two ways, both need the unlock above:
+
+| Route | Wiring | Protocol | Status |
+|---|---|---|---|
+| **Laptop over USB** | USB cable; robot serves the SDK at `192.168.42.2`, no DHCP, so the PC's USB adapter is set to a static `192.168.42.3/24` (needs admin) | Official `robomaster` Python SDK, used by `s1/` | Works |
+| **ESP32 over UART** | ESP32 TX to S1 motion-controller RX and RX to TX (crossed), shared GND; 115200 8N1, 3.3 V TTL, so no level shifter | Plaintext (text) SDK, e.g. `command;` then `chassis speed x 0.5;` | Not tried |
+
+UART does **not** bypass the unlock: the motion controller only answers SDK commands with SDK mode enabled.
+
+**3. CAN bus (the only route that bypasses the unlock).** The S1's modules talk over an internal CAN bus.
+Tap an unused connector (top of the turret under a rubber plug, or a free hit-detector socket): a
+differential pair like RS-485, plus GND and about 12 V. Two ways to drive it:
+
+- **ESP32** with its built-in TWAI (CAN) controller plus an external transceiver such as an SN65HVD230.
+- **Raspberry Pi or Jetson** with a CAN interface (SocketCAN) running the reverse-engineered
+  `robomaster_sdk_can` (C++).
+
+No firmware change, and it survives power-off, but it needs extra hardware and protocol work.
+To confirm first: whether the S1's bus is standard CAN or a DJI variant (bit rate, framing).
+
+**4. Flashing custom firmware: not viable.** The kernel and ramdisk are encrypted (no OTP key to repack them),
+`/system` is verified at boot (`system_check` reverts patches and reflashes stock), and anything persistent
+can only live in `/data`. Community consensus is "don't".
+
 ### Next steps (tomorrow)
 
 1. **Charge, reconnect, re-run** `scripts/manual_test_s1.py rndis` to confirm the link (re-apply the service
