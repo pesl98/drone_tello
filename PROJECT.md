@@ -212,16 +212,18 @@ Setup is manual and does not survive a power-cycle:
   `adb shell "setprop ctl.start dji_sys; setprop ctl.start dji_hdvt_uav; setprop ctl.start dji_vision"`.
 - **It resets on every power-off.** The bind-mounts and service start must be re-applied after each boot.
 
-**2. Send commands once unlocked.** Two ways, both need the unlock above:
+**2. Send commands once unlocked.** Two ways. USB needs the unlock above; UART is believed to need it too:
 
 | Route | Wiring | Protocol | Status |
 |---|---|---|---|
 | **Laptop over USB** | USB cable; robot serves the SDK at `192.168.42.2`, no DHCP, so the PC's USB adapter is set to a static `192.168.42.3/24` (needs admin) | Official `robomaster` Python SDK, used by `s1/` | Works |
 | **ESP32 over UART** | ESP32 TX to S1 motion-controller RX and RX to TX (crossed), shared GND; 115200 8N1, 3.3 V TTL, so no level shifter | Plaintext (text) SDK, e.g. `command;` then `chassis speed x 0.5;` | Not tried |
 
-UART does **not** bypass the unlock: the motion controller only answers SDK commands with SDK mode enabled.
+UART is **believed** to need the unlock too, but this has not been tested without it. `command;` switches SDK
+mode on at runtime, and that may or may not depend on the root/EP-file unlock. If UART turns out to work
+without the unlock, it would also bypass it, and would be a much simpler route than CAN.
 
-**3. CAN bus (the only route that bypasses the unlock).** The S1's modules talk over an internal CAN bus.
+**3. CAN bus (bypasses the unlock; the only confirmed bypass unless UART works without it).** The S1's modules talk over an internal CAN bus.
 Tap an unused connector (top of the turret under a rubber plug, or a free hit-detector socket): a
 differential pair like RS-485, plus GND and about 12 V. Two ways to drive it:
 
